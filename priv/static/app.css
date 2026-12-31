@@ -89,6 +89,17 @@ progress { width: 100%; accent-color: var(--blue); }
 .binned li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .8rem; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
 .binned li .title { flex: 1 1 12rem; }
 
+#splash { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.25rem; background: #1d4ed8; color: #fff; font-size: 2rem; font-weight: 700; letter-spacing: -.03em; animation: leave .3s 5s forwards; }
+#splash.gone { animation: leave .3s forwards; pointer-events: none; }
+#splash .bars { display: flex; align-items: flex-start; gap: .6rem; height: 6rem; }
+#splash i { width: 1.75rem; border-radius: .35rem; background: #fff; transform-origin: top; animation: hang .5s cubic-bezier(.2, .8, .2, 1) backwards; }
+#splash i:nth-child(1) { height: 100%; }
+#splash i:nth-child(2) { height: 62%; animation-delay: .12s; }
+#splash i:nth-child(3) { height: 34%; animation-delay: .24s; }
+@keyframes hang { from { transform: scaleY(0); } }
+@keyframes leave { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { #splash i { animation: none; } }
+
 .login { max-width: 22rem; margin: 0 auto; padding: 16vh 1.25rem 2rem; }
 .login h1 { font-size: 2rem; font-weight: 700; letter-spacing: -.03em; margin-bottom: 1.25rem; }
 .login form { display: flex; flex-direction: column; gap: .5rem; }

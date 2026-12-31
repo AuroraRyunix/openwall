@@ -116,7 +116,19 @@
     }
   };
 
-  if (!document.querySelector("[data-phx-main]")) return;
+  // The splash stays until the page works, and long enough to be seen. When this
+  // script does not run at all, the stylesheet takes it away.
+  var ready = function () {
+    var splash = document.getElementById("splash");
+    if (!splash) return;
+    setTimeout(function () {
+      splash.classList.add("gone");
+      setTimeout(function () { splash.remove(); }, 350);
+    }, Math.max(0, 1000 - performance.now()));
+  };
+
+  if (!document.querySelector("[data-phx-main]")) return ready();
+  window.addEventListener("phx:page-loading-stop", ready, { once: true });
   var token = document.querySelector("meta[name='csrf-token']").getAttribute("content");
   var socket = new window.LiveView.LiveSocket("/live", window.Phoenix.Socket, {
     hooks: Hooks,

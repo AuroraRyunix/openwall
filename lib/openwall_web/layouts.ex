@@ -34,7 +34,14 @@ defmodule OpenwallWeb.Layouts do
         <script defer src={asset("app.js")}>
         </script>
       </head>
-      <body>{@inner_content}</body>
+      <body>
+        <%!-- Not after a wrong password: then the message is what matters. --%>
+        <div :if={!assigns[:error]} id="splash" aria-hidden="true">
+          <div class="bars"><i></i><i></i><i></i></div>
+          <span>Openwall</span>
+        </div>
+        {@inner_content}
+      </body>
     </html>
     """
   end

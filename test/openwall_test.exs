@@ -293,6 +293,12 @@ defmodule OpenwallTest do
     end
   end
 
+  test "the splash is on every page that opens, but not over a wrong password" do
+    assert build_conn() |> get("/login") |> html_response(200) =~ ~s(id="splash")
+    assert signed_in() |> get("/") |> html_response(200) =~ ~s(id="splash")
+    refute "alice" |> log_in("wrong") |> html_response(401) =~ ~s(id="splash")
+  end
+
   test "the health check answers" do
     assert text_response(get(build_conn(), "/health"), 200) == "ok"
   end
