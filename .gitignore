@@ -1,0 +1,8 @@
+/_build/
+/deps/
+/tmp/
+erl_crash.dump
+openwall-logins.txt
+openwall.env
+*.db
+*.db-*

@@ -1,0 +1,17 @@
+# Keep text LF in the repository, on checkout, and in `git archive`.
+# Without this, `core.autocrlf=true` on Windows turns `rel/env.sh.eex` into
+# CRLF when `git archive` builds the container image on Linux.
+* text=auto eol=lf
+
+*.bat text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.zip binary
+*.gz binary
+*.xlsx binary
+*.swar binary
+test/fixtures/** binary
