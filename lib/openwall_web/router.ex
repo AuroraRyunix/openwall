@@ -42,11 +42,12 @@ defmodule OpenwallWeb.Router do
     get "/images/:id", ApiController, :image
   end
 
-  # Reading only: there is no route that changes anything.
+  # Reading, and moving a card. Nothing here edits or deletes one.
   scope "/api", OpenwallWeb do
     pipe_through :api
     get "/cards", ApiController, :index
     get "/cards/:id", ApiController, :show
+    post "/cards/:id/move", ApiController, :move
     get "/images/:id", ApiController, :image
   end
 end

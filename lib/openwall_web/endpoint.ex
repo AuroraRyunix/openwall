@@ -31,8 +31,13 @@ defmodule OpenwallWeb.Endpoint do
     from: {:phoenix_live_view, "priv/static"},
     only: ~w(phoenix_live_view.min.js)
 
-  # Pictures come over the live socket, so a form here is a username and a password.
-  plug Plug.Parsers, parsers: [:urlencoded], length: 20_000, pass: ["*/*"]
+  # Pictures come over the live socket, so what comes in here is small: a login, or a move.
+  plug Plug.Parsers,
+    parsers: [:urlencoded, :json],
+    json_decoder: Jason,
+    length: 20_000,
+    pass: ["*/*"]
+
   plug Plug.Head
   plug Plug.Session, @session_options
   plug OpenwallWeb.Router

@@ -68,6 +68,11 @@ defmodule OpenwallWeb.ApiController do
     "bin" => ~w(bin)
   }
 
+  @levels Map.new(Enum.with_index(~w(todo in_process done bin), 1), fn {list, n} ->
+            {to_string(n), list}
+          end)
+          |> Map.merge(Map.new(~w(todo in_process done bin), &{&1, &1}))
+
   def health(conn, _), do: text(conn, if(Store.ok?(), do: "ok"))
 
   def index(conn, params) do
@@ -78,12 +83,50 @@ defmodule OpenwallWeb.ApiController do
   end
 
   def show(conn, %{"id" => id}) do
-    with {id, ""} <- Integer.parse(id),
-         true <- id in 1..0xFFFFFFFF,
-         %{} = card <- Store.card(id) do
-      json(conn, card(card))
-    else
-      _ -> problem(conn, 404, "no such card")
+    if card = find(id), do: json(conn, card(card)), else: problem(conn, 404, "no such card")
+  end
+
+  @doc "To a list by its name or its number, at the top unless an index says otherwise."
+  def move(conn, %{"id" => id} = params) do
+    list = @levels[to_level(params["list"])]
+    index = to_index(Map.get(params, "index", 0))
+
+    cond do
+      list == nil ->
+        problem(conn, 400, "list is one of: todo (1), in_process (2), done (3), bin (4)")
+
+      index == nil ->
+        problem(conn, 400, "index is a whole number, 0 is the top")
+
+      card = find(id) ->
+        case Store.move(card.id, list, index) do
+          :ok -> show(conn, %{"id" => id})
+          {:error, _} -> problem(conn, 404, "no such card")
+        end
+
+      true ->
+        problem(conn, 404, "no such card")
+    end
+  end
+
+  defp to_level(n) when is_integer(n), do: to_string(n)
+  defp to_level(text), do: text
+
+  defp to_index(n) when is_integer(n) and n >= 0, do: n
+
+  defp to_index(text) when is_binary(text) do
+    case Integer.parse(text) do
+      {n, ""} when n >= 0 -> n
+      _ -> nil
+    end
+  end
+
+  defp to_index(_), do: nil
+
+  defp find(id) do
+    case Integer.parse(id) do
+      {n, ""} when n in 1..0xFFFFFFFF -> Store.card(n)
+      _ -> nil
     end
   end
 

@@ -237,7 +237,7 @@ defmodule OpenwallTest do
   end
 
   describe "the API" do
-    test "needs the key, and has nothing that changes something" do
+    test "needs the key, and has nothing that edits or deletes" do
       assert json_response(get(build_conn(), "/api/cards"), 401)
       assert json_response(api("/api/cards", "wrong"), 401)
       assert json_response(get(build_conn(), "/api/cards?key=the%20key"), 401)
@@ -252,6 +252,65 @@ defmodule OpenwallTest do
 
         assert dispatch(conn, @endpoint, method, "/api/cards/1", %{}).status == 404
       end
+    end
+
+    defp move(id, body, key \\ "the key") do
+      build_conn()
+      |> put_req_header("authorization", "Bearer " <> key)
+      |> put_req_header("content-type", "application/json")
+      |> post("/api/cards/#{id}/move", Jason.encode!(body))
+    end
+
+    test "moves a card between the four, by name or by number" do
+      a = card("a")
+      card("b", "done")
+      {:ok, view, _} = live(signed_in(), "/")
+
+      assert %{"list" => "in_process", "title" => "a"} =
+               json_response(move(a, %{list: "in_process"}), 200)
+
+      # The open wall follows.
+      assert has_element?(view, "section[data-list=in_process] #card-#{a}")
+      assert %{"list" => "done"} = json_response(move(a, %{list: 3}), 200)
+      assert titles("done") == ~w(a b)
+      assert json_response(move(a, %{list: "3", index: 1}), 200)
+      assert titles("done") == ~w(b a)
+      assert %{"list" => "bin"} = json_response(move(a, %{list: 4}), 200)
+      # The bin still knows where it came from, and it can come out again.
+      assert :ok = Store.restore(a)
+      assert titles("done") == ~w(a b)
+      move(a, %{list: "bin"})
+      assert %{"list" => "todo"} = json_response(move(a, %{list: 1}), 200)
+
+      form =
+        build_conn()
+        |> put_req_header("x-api-key", "the key")
+        |> post("/api/cards/#{a}/move", %{"list" => "2"})
+
+      assert json_response(form, 200)["list"] == "in_process"
+    end
+
+    test "a move that makes no sense moves nothing" do
+      a = card("a")
+      assert json_response(move(a, %{list: "done"}, "wrong"), 401)
+      # A signed-in browser is not a key.
+      assert json_response(post(signed_in(), "/api/cards/#{a}/move", %{"list" => "done"}), 401)
+
+      for bad <-
+            [
+              %{},
+              %{list: "nope"},
+              %{list: 5},
+              %{list: 0},
+              %{list: ["done"]},
+              %{list: %{a: 1}},
+              %{list: nil}
+            ] ++
+              for(i <- [-1, "x", 1.5, nil], do: %{list: "done", index: i}),
+          do: assert(json_response(move(a, bad), 400))
+
+      for id <- ["999999", "x", "-1"], do: assert(json_response(move(id, %{list: "done"}), 404))
+      assert titles("todo") == ~w(a)
     end
 
     test "gives the lists, their todos and their pictures" do

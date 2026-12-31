@@ -23,7 +23,7 @@ out everywhere.
 
 ## API
 
-Reading only. Send the key as `Authorization: Bearer <key>` (or `X-API-Key`).
+Reads everything and moves cards; it cannot edit or delete them. Send the key as `Authorization: Bearer <key>` (or `X-API-Key`).
 
 | Address | Gives |
 |---|---|
@@ -32,6 +32,7 @@ Reading only. Send the key as `Authorization: Bearer <key>` (or `X-API-Key`).
 | `GET /api/cards?list=todo` | one list: `todo`, `in_process`, `done` or `bin` |
 | `GET /api/cards/12` | one card |
 | `GET /api/images/<id>` | a screenshot itself |
+| `POST /api/cards/12/move` | moves a card and gives it back |
 
     curl -H "Authorization: Bearer $KEY" "https://wall.example.org/api/cards?list=open"
 
@@ -47,6 +48,12 @@ Reading only. Send the key as `Authorization: Bearer <key>` (or `X-API-Key`).
 ```
 
 The `url` of an image needs the same key.
+
+To move a card, name the list or give its number: `todo` (1), `in_process` (2),
+`done` (3) or `bin` (4). It goes to the top, or to `index` (0 is the top).
+
+    curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+      -d '{"list": "done"}' https://wall.example.org/api/cards/12/move
 
 ## In production
 
