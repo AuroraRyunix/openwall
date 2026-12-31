@@ -42,6 +42,8 @@ button.danger { color: var(--red); }
 .top nav { display: flex; align-items: center; gap: .75rem; }
 .bin { padding: .5rem 1.1rem; border: 2px dashed var(--line); border-radius: 6px; text-decoration: none; font-weight: 600; }
 .bin.here, .bin:hover { border-color: var(--blue); }
+.tab { padding: .5rem .3rem; font-weight: 600; text-decoration: none; }
+.tab:hover, .tab.here { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .3em; }
 .bin.over-me { border-color: var(--red); background: var(--red-ground); color: var(--red); }
 .bin > * { pointer-events: none; }
 .who { color: var(--quiet); }
@@ -86,8 +88,8 @@ progress { width: 100%; accent-color: var(--blue); }
 
 .binned { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; max-width: 48rem; margin: 0 auto; padding: 1rem 1.25rem 3rem; }
 .binned ul { width: 100%; display: flex; flex-direction: column; gap: .5rem; }
-.binned li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .8rem; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
-.binned li .title { flex: 1 1 12rem; }
+.binned ul li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .8rem; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+.binned ul li .title { flex: 1 1 12rem; }
 
 #splash { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.25rem; background: #1d4ed8; color: #fff; font-size: 2rem; font-weight: 700; letter-spacing: -.03em; animation: leave .3s 5s forwards; }
 #splash.gone { animation: leave .3s forwards; pointer-events: none; }
@@ -100,6 +102,10 @@ progress { width: 100%; accent-color: var(--blue); }
 @keyframes leave { to { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { #splash i { animation: none; } }
 
+.lines { width: 100%; margin: 0; padding: 0; list-style: none; }
+.lines li { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 1rem; padding: .6rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.lines time { color: var(--quiet); font-variant-numeric: tabular-nums; }
+
 .login { max-width: 22rem; margin: 0 auto; padding: 16vh 1.25rem 2rem; }
 .login h1 { font-size: 2rem; font-weight: 700; letter-spacing: -.03em; margin-bottom: 1.25rem; }
 .login form { display: flex; flex-direction: column; gap: .5rem; }
@@ -109,4 +115,9 @@ progress { width: 100%; accent-color: var(--blue); }
 @media (max-width: 760px) {
   .wall { grid-template-columns: 1fr; }
   .who { display: none; }
+  .top { padding: .7rem 1rem; }
+  .top nav { gap: .35rem; }
+  .top .bin { padding: .4rem .7rem; }
+  .top button.plain { padding: .4rem; }
+  .lines li { grid-template-columns: 1fr; gap: .1rem; }
 }

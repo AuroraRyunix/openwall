@@ -71,6 +71,18 @@
       }
     },
 
+    // The server knows the time in UTC, the browser where its reader is.
+    When: {
+      mounted: function () { this.updated(); },
+      updated: function () {
+        var at = new Date(this.el.getAttribute("datetime"));
+        this.el.textContent = at.toLocaleString("en-GB", {
+          day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+          year: at.getFullYear() === new Date().getFullYear() ? undefined : "numeric"
+        });
+      }
+    },
+
     Card: {
       mounted: function () {
         var self = this;

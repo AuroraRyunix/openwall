@@ -4,13 +4,16 @@ defmodule OpenwallWeb.WallLive do
 
   @columns [{"todo", "To do"}, {"in_process", "In process"}, {"done", "Done"}]
 
+  # How many lines of history at first, and how many more each time.
+  @lines 100
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Store.subscribe()
 
     {:ok,
      socket
-     |> assign(columns: @columns, card: nil, problem: nil)
+     |> assign(columns: @columns, card: nil, problem: nil, history: [], lines: 0)
      |> allow_upload(:pictures,
        accept: ~w(.png .jpg .jpeg .gif .webp),
        max_entries: 10,
@@ -39,6 +42,10 @@ defmodule OpenwallWeb.WallLive do
       :bin ->
         {:noreply, assign(socket, card: nil, page_title: "Bin")}
 
+      :history ->
+        {:noreply,
+         socket |> assign(card: nil, page_title: "History", lines: @lines) |> load_history()}
+
       :wall ->
         {:noreply, assign(socket, card: nil, page_title: "Wall")}
     end
@@ -46,7 +53,7 @@ defmodule OpenwallWeb.WallLive do
 
   @impl true
   def handle_info(:changed, socket) do
-    socket = load(socket)
+    socket = socket |> load() |> load_history()
 
     case socket.assigns.card && Store.card(socket.assigns.card.id) do
       # Nothing open, or the other person just deleted it.
@@ -66,11 +73,11 @@ defmodule OpenwallWeb.WallLive do
 
   def handle_event("move", %{"id" => id, "list" => list, "index" => index}, socket)
       when is_integer(id) and is_integer(index) and list in ~w(todo in_process done bin),
-      do: did(socket, Store.move(id, list, index))
+      do: did(socket, Store.move(id, list, index, socket.assigns.user))
 
   def handle_event("send", %{"list" => list}, %{assigns: %{card: %{id: id}}} = socket)
       when list in ~w(todo in_process done bin) do
-    socket = put(socket, Store.move(id, list, 0))
+    socket = put(socket, Store.move(id, list, 0, socket.assigns.user))
     {:noreply, if(list == "bin", do: push_patch(socket, to: "/"), else: socket)}
   end
 
@@ -79,22 +86,22 @@ defmodule OpenwallWeb.WallLive do
         %{"title" => title, "text" => text},
         %{assigns: %{card: %{id: id}}} = socket
       ),
-      do: did(socket, Store.update_card(id, title, text))
+      do: did(socket, Store.update_card(id, title, text, socket.assigns.user))
 
   def handle_event("add-todo", %{"todo" => text}, %{assigns: %{card: %{id: id}}} = socket) do
-    result = Store.add_todo(id, text)
+    result = Store.add_todo(id, text, socket.assigns.user)
     socket = if result == :ok, do: push_event(socket, "clear", %{id: "new-todo"}), else: socket
     did(socket, result)
   end
 
   def handle_event("toggle", %{"id" => todo}, %{assigns: %{card: %{id: id}}} = socket),
-    do: did(socket, Store.toggle_todo(id, number(todo)))
+    do: did(socket, Store.toggle_todo(id, number(todo), socket.assigns.user))
 
   def handle_event("drop-todo", %{"id" => todo}, %{assigns: %{card: %{id: id}}} = socket),
-    do: did(socket, Store.delete_todo(id, number(todo)))
+    do: did(socket, Store.delete_todo(id, number(todo), socket.assigns.user))
 
   def handle_event("drop-picture", %{"id" => picture}, %{assigns: %{card: %{id: id}}} = socket),
-    do: did(socket, Store.delete_image(id, picture))
+    do: did(socket, Store.delete_image(id, picture, socket.assigns.user))
 
   def handle_event("pictures", _params, socket) do
     uploads = socket.assigns.uploads.pictures
@@ -117,9 +124,17 @@ defmodule OpenwallWeb.WallLive do
      )}
   end
 
-  def handle_event("restore", %{"id" => id}, socket), do: did(socket, Store.restore(number(id)))
-  def handle_event("delete", %{"id" => id}, socket), do: did(socket, Store.delete(number(id)))
-  def handle_event("empty", _, socket), do: did(socket, Store.empty_bin())
+  def handle_event("restore", %{"id" => id}, socket),
+    do: did(socket, Store.restore(number(id), socket.assigns.user))
+
+  def handle_event("delete", %{"id" => id}, socket),
+    do: did(socket, Store.delete(number(id), socket.assigns.user))
+
+  def handle_event("empty", _, socket), do: did(socket, Store.empty_bin(socket.assigns.user))
+
+  def handle_event("older", _, socket),
+    do: {:noreply, socket |> update(:lines, &(&1 + @lines)) |> load_history()}
+
   def handle_event("close", _, socket), do: {:noreply, push_patch(socket, to: "/")}
   # A click on a card that has just been closed or deleted.
   def handle_event(_, _, socket), do: {:noreply, socket}
@@ -147,6 +162,12 @@ defmodule OpenwallWeb.WallLive do
     cards = Store.cards(~w(todo in_process done bin))
     assign(socket, cards: Enum.group_by(cards, & &1.list))
   end
+
+  # One line more than is shown, to know whether there are older ones.
+  defp load_history(%{assigns: %{live_action: :history, lines: lines}} = socket),
+    do: assign(socket, history: Store.history(lines + 1))
+
+  defp load_history(socket), do: socket
 
   defp find(id), do: with(n when n > 0 <- number(id), do: Store.card(n), else: (_ -> nil))
 
@@ -178,6 +199,7 @@ defmodule OpenwallWeb.WallLive do
     <header class="top">
       <.link patch="/" class="name">Openwall</.link>
       <nav>
+        <.link patch="/history" id="history" class={["tab", @live_action == :history && "here"]}>History</.link>
         <.link patch="/bin" class={["bin", @live_action == :bin && "here"]} data-list="bin" id="bin">
           Bin <span class="count">{length(@cards["bin"] || [])}</span>
         </.link>
@@ -190,7 +212,12 @@ defmodule OpenwallWeb.WallLive do
     </header>
     <p :if={@problem && !@card} class="error wide" role="alert">{@problem}</p>
     <.bin :if={@live_action == :bin} cards={@cards["bin"] || []} />
-    <main :if={@live_action != :bin} class="wall" id="wall" phx-hook="Wall">
+    <.history
+      :if={@live_action == :history}
+      lines={Enum.take(@history, @lines)}
+      more={length(@history) > @lines}
+    />
+    <main :if={@live_action in [:wall, :card]} class="wall" id="wall" phx-hook="Wall">
       <section :for={{list, label} <- @columns} class="column" data-list={list} aria-label={label}>
         <h2>{label} <span class="count">{length(@cards[list] || [])}</span></h2>
         <div class="cards">
@@ -263,6 +290,32 @@ defmodule OpenwallWeb.WallLive do
           </button>
         </li>
       </ul>
+    </main>
+    """
+  end
+
+  # "moved X from here to there", but "added a todo to X (the todo)".
+  defp rest(%{verb: verb, rest: rest}) when verb in ~w(moved renamed deleted), do: rest
+  defp rest(%{rest: rest}), do: "(#{rest})"
+
+  defp history(assigns) do
+    ~H"""
+    <main class="binned">
+      <h1>History</h1>
+      <p :if={@lines == []} class="quiet">Nothing has happened yet.</p>
+      <ol :if={@lines != []} class="lines">
+        <li :for={line <- @lines} id={"line-#{line.id}"}>
+          <time id={"at-#{line.id}"} datetime={line.at} phx-hook="When">{line.at}</time>
+          <span>
+            <strong>{line.who}</strong>
+            {line.verb}
+            <.link :if={line.there?} patch={"/card/#{line.card}"}>{line.title}</.link>
+            <span :if={!line.there?} class="title">{line.title}</span>
+            <span :if={line.rest != ""} class="quiet">{rest(line)}</span>
+          </span>
+        </li>
+      </ol>
+      <button :if={@more} phx-click="older">Show older</button>
     </main>
     """
   end

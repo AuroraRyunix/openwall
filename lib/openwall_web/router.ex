@@ -34,6 +34,7 @@ defmodule OpenwallWeb.Router do
       live "/", WallLive, :wall
       live "/card/:id", WallLive, :card
       live "/bin", WallLive, :bin
+      live "/history", WallLive, :history
     end
   end
 

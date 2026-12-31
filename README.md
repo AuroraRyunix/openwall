@@ -8,6 +8,7 @@ and a bin. Elixir, Phoenix LiveView and one SQLite file.
 - Drag a card to another list, up or down, or onto the bin. On a phone the open
   card has "Move to" buttons.
 - Everybody sees a change at once.
+- History says who did what, a person or the API.
 - The bin keeps a card until somebody empties it.
 
 ## Try it

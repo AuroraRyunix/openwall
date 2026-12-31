@@ -68,6 +68,9 @@ defmodule OpenwallWeb.ApiController do
     "bin" => ~w(bin)
   }
 
+  # In the history. Usernames are lower case, so nobody can be called this.
+  @who "API"
+
   @levels Map.new(Enum.with_index(~w(todo in_process done bin), 1), fn {list, n} ->
             {to_string(n), list}
           end)
@@ -99,7 +102,7 @@ defmodule OpenwallWeb.ApiController do
         problem(conn, 400, "index is a whole number, 0 is the top")
 
       card = find(id) ->
-        case Store.move(card.id, list, index) do
+        case Store.move(card.id, list, index, @who) do
           :ok -> show(conn, %{"id" => id})
           {:error, _} -> problem(conn, 404, "no such card")
         end

@@ -88,7 +88,9 @@ await js(`document.querySelector('.wall .card').click()`); await sleep(500); awa
 await size(390, 800); await sleep(200); await shot('card-phone')
 await until('no sideways scrolling on a phone', `document.documentElement.scrollWidth <= innerWidth`); await close(); await shot('wall-phone')
 await until('nor on the wall', `document.documentElement.scrollWidth <= innerWidth`)
-await size(1300, 860); await js(`document.querySelector('#bin').click()`); await until('the bin opens', `document.querySelector('.binned li')`); await shot('bin')
+await size(1300, 860); await js(`document.querySelector('#history').click()`); await until('the history, in local time', `/^\\d+ \\w+,? (at )?\\d\\d:\\d\\d$/.test(document.querySelector('.lines time')?.textContent)`); await shot('history')
+await size(390, 800); await sleep(200); await shot('history-phone'); await until('nor on the history', `document.documentElement.scrollWidth <= innerWidth`); await size(1300, 860)
+await js(`document.querySelector('#bin').click()`); await until('the bin opens', `document.querySelector('.binned li')`); await shot('bin')
 await js(`document.querySelector('.binned > .danger').click()`); await until('and empties', `!document.querySelector('.binned li')`)
 await js(`document.querySelector('form[action="/logout"] button').click()`); await until('signed out', `location.pathname === '/login'`)
 // Edge says this about loading=lazy; it is no fault.

@@ -9,8 +9,8 @@ defmodule OpenwallTest do
   @png <<0x89, "PNG\r\n", 0x1A, "\n", "pretend">>
 
   setup do
-    for card <- Store.cards(Store.lists()), do: Store.move(card.id, "bin", 0)
-    Store.empty_bin()
+    for card <- Store.cards(Store.lists()), do: Store.move(card.id, "bin", 0, "alice")
+    Store.empty_bin("alice")
     :sys.replace_state(Openwall.LoginLimit, fn _ -> %{} end)
     :ok
   end
@@ -165,11 +165,11 @@ defmodule OpenwallTest do
       bin |> element("#binned-#{id} button", "Put back") |> render_click()
       assert titles("done") == ["Oops"]
       # Only what is in the bin can be deleted.
-      assert {:error, _} = Store.delete(id)
+      assert {:error, _} = Store.delete(id, "alice")
       render_hook(bin, "delete", %{"id" => "#{id}"})
       assert titles("done") == ["Oops"]
 
-      Store.move(id, "bin", 0)
+      Store.move(id, "bin", 0, "alice")
       bin |> element("button", "Empty the bin") |> render_click()
       assert Store.cards(Store.lists()) == []
     end
@@ -177,10 +177,73 @@ defmodule OpenwallTest do
     test "a card the other person deletes closes" do
       id = card()
       {:ok, view, _} = live(signed_in(), "/card/#{id}")
-      Store.move(id, "bin", 0)
-      Store.empty_bin()
+      Store.move(id, "bin", 0, "alice")
+      Store.empty_bin("alice")
       assert_patch(view, "/")
       assert {:error, {:live_redirect, %{to: "/"}}} = live(signed_in(), "/card/#{id}")
+    end
+  end
+
+  describe "the history" do
+    defp lines(id),
+      do: for(l <- Store.history(1000), l.card == id, do: {l.who, l.verb, l.rest, l.title})
+
+    test "says who did what, a person or the API, and outlives the card" do
+      id = card("Menu")
+      {:ok, view, _} = live(recycle(log_in("bob", "other one")), "/card/#{id}")
+      view |> form("#todo-form", %{todo: "Test it"}) |> render_submit()
+      [%{id: todo}] = Store.card(id).todos
+      view |> element("#todo-#{todo} input") |> render_click()
+      render_hook(view, "move", %{"id" => id, "list" => "todo", "index" => 0})
+      render_hook(view, "move", %{"id" => id, "list" => "in_process", "index" => 0})
+
+      build_conn()
+      |> put_req_header("x-api-key", "the key")
+      |> post("/api/cards/#{id}/move", %{"list" => "4"})
+
+      assert lines(id) == [
+               {"API", "moved", "from In process to Bin", "Menu"},
+               {"bob", "moved", "from To do to In process", "Menu"},
+               {"bob", "ticked a todo on", "Test it", "Menu"},
+               {"bob", "added a todo to", "Test it", "Menu"},
+               {"alice", "made", "", "Menu"}
+             ]
+
+      {:ok, page, html} = live(signed_in(), "/history")
+      assert html =~ "from In process to Bin"
+      assert has_element?(page, ".lines a[href='/card/#{id}']")
+      Store.empty_bin("alice")
+      # The open page follows, and no longer links to the card.
+      assert [{"alice", "deleted", "for good", "Menu"} | _] = lines(id)
+      assert render(page) =~ "for good"
+      refute has_element?(page, ".lines a[href='/card/#{id}']")
+    end
+
+    test "typing is one line, and what did not work is none" do
+      id = card("One")
+      for title <- ["On", "Only", "Only two"], do: Store.update_card(id, title, "", "alice")
+
+      assert [{"alice", "renamed", ~s(from "One"), "Only two"}, {"alice", "made", "", "One"}] =
+               lines(id)
+
+      Store.update_card(id, "Only two", "", "alice")
+      Store.toggle_todo(id, 999_999, "alice")
+      assert {:error, _} = Store.add_todo(id, " ", "alice")
+      assert {:error, _} = Store.add_image(id, "a.png", "no picture", "alice")
+      assert length(lines(id)) == 2
+      # Someone else's change is a line of its own.
+      Store.update_card(id, "Three", "", "bob")
+      assert [{"bob", "renamed", ~s(from "Only two"), "Three"} | _] = lines(id)
+    end
+
+    test "older lines come when asked for, and it needs a login" do
+      for n <- 1..101, do: card("c#{n}")
+      {:ok, view, _} = live(signed_in(), "/history")
+      count = fn -> view |> render() |> String.split("<time") |> length() |> Kernel.-(1) end
+      assert count.() == 100
+      view |> element("button", "Show older") |> render_click()
+      assert count.() > 100
+      assert redirected_to(get(build_conn(), "/history")) == "/login"
     end
   end
 
@@ -203,9 +266,9 @@ defmodule OpenwallTest do
       assert get_resp_header(shown, "content-type") == ["image/png"]
       assert get_resp_header(shown, "x-content-type-options") == ["nosniff"]
 
-      Store.move(id, "bin", 0)
+      Store.move(id, "bin", 0, "alice")
       assert Store.image(image)
-      Store.empty_bin()
+      Store.empty_bin("alice")
       refute Store.image(image)
     end
 
@@ -277,7 +340,7 @@ defmodule OpenwallTest do
       assert titles("done") == ~w(b a)
       assert %{"list" => "bin"} = json_response(move(a, %{list: 4}), 200)
       # The bin still knows where it came from, and it can come out again.
-      assert :ok = Store.restore(a)
+      assert :ok = Store.restore(a, "alice")
       assert titles("done") == ~w(a b)
       move(a, %{list: "bin"})
       assert %{"list" => "todo"} = json_response(move(a, %{list: 1}), 200)
@@ -317,8 +380,8 @@ defmodule OpenwallTest do
       a = card("a")
       card("b", "in_process")
       card("c", "done")
-      Store.move(card("d"), "bin", 0)
-      Store.add_todo(a, "step")
+      Store.move(card("d"), "bin", 0, "alice")
+      Store.add_todo(a, "step", "alice")
       Store.add_image(a, "s.png", @png, "bob")
 
       names = fn path ->
