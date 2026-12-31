@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 
 const [url, user, logins, out] = process.argv.slice(2)
+const apiKey = readFileSync(logins, 'utf8').match(/^API key: (\S+)/m)[1]
 const password = readFileSync(logins, 'utf8').split('\n').find((l) => l.startsWith(user + ': ')).slice(user.length + 2)
 const edge = process.env.BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 const browser = spawn(edge, ['--headless=new', '--remote-debugging-port=9378', '--user-data-dir=' + mkdtempSync(tmpdir() + '/wall-'), '--no-first-run', 'about:blank'])
@@ -83,8 +84,13 @@ await dragTo('[data-list=todo] .card:nth-child(2)', '[data-list=todo] .card:nth-
 await until('dragged above another', `${column('todo')} === 'Third,Second'`)
 await dragTo('[data-list=in_process] .card', '[data-list=done] .cards'); await until('dragged to Done', `${column('done')} === 'First'`)
 await dragTo('[data-list=todo] .card:nth-child(1)', '#bin'); await until('dragged to the bin', `${column('todo')} === 'Second' && document.querySelector('#bin .count').textContent === '1'`)
+await add('declined', 'Fourth'); await close(); await until('a card in Declined', `${column('declined')} === 'Fourth'`)
+const second = await js(`document.querySelector('[data-list=todo] .card').dataset.card`)
+const answer = await fetch(new URL(`/api/cards/${second}/responses`, url), { method: 'POST', headers: { 'x-api-key': apiKey, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Fixed in 1.4.\n\nThe menu closed itself on a phone. ' + 'Averylongword'.repeat(12) }) })
+await until('a response over the API shows on the card', `${answer.status} === 201 && /1 response/.test(document.querySelector('[data-list=todo] .card').textContent)`)
+await size(900, 860); await sleep(200); await shot('wall-tablet'); await until('two by two on a small screen', `document.documentElement.scrollWidth <= innerWidth`); await size(1300, 860)
 await sleep(300); await shot('wall'); await theme('dark'); await shot('wall-dark')
-await js(`document.querySelector('.wall .card').click()`); await sleep(500); await shot('card-dark'); await theme('light')
+await js(`document.querySelector('.wall .card').click()`); await until('and in the open card', `document.querySelector('.responses p')?.textContent.startsWith('Fixed in 1.4.\\n\\nThe menu')`); await sleep(500); await shot('card-dark'); await theme('light')
 await size(390, 800); await sleep(200); await shot('card-phone')
 await until('no sideways scrolling on a phone', `document.documentElement.scrollWidth <= innerWidth`); await close(); await shot('wall-phone')
 await until('nor on the wall', `document.documentElement.scrollWidth <= innerWidth`)

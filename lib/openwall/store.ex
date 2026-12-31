@@ -7,19 +7,29 @@ defmodule Openwall.Store do
   use GenServer
   alias Exqlite.Sqlite3
 
-  @lists ~w(todo in_process done bin)
+  # The rows of the wall, in order, and the bin.
+  @rows ~w(todo in_process done declined)
+  @lists @rows ++ ["bin"]
   @max_cards 5000
   @max_todos 100
   @max_images 20
+  @max_responses 200
+  @max_response 10_000
   @max_history 10_000
-  @labels %{"todo" => "To do", "in_process" => "In process", "done" => "Done", "bin" => "Bin"}
+  @labels %{
+    "todo" => "To do",
+    "in_process" => "In process",
+    "done" => "Done",
+    "declined" => "Declined",
+    "bin" => "Bin"
+  }
   # All screenshots together; the server's disk is shared with everything else.
   @max_total 1024 * 1024 * 1024
 
-  @schema """
-  create table if not exists cards (
+  # Which lists there are is checked in this module, so a new one needs no new table.
+  @cards """
     id integer primary key autoincrement,
-    list text not null check (list in ('todo','in_process','done','bin')),
+    list text not null,
     came_from text,
     position integer not null,
     title text not null,
@@ -27,7 +37,10 @@ defmodule Openwall.Store do
     created_by text not null,
     created_at text not null,
     updated_at text not null
-  );
+  """
+
+  @schema """
+  create table if not exists cards (#{@cards});
   create table if not exists todos (
     id integer primary key autoincrement,
     card_id integer not null references cards(id) on delete cascade,
@@ -44,6 +57,14 @@ defmodule Openwall.Store do
     created_at text not null,
     data blob not null
   );
+  create table if not exists responses (
+    id integer primary key autoincrement,
+    card_id integer not null references cards(id) on delete cascade,
+    text text not null,
+    created_by text not null,
+    created_at text not null
+  );
+  create index if not exists responses_card on responses(card_id);
   create table if not exists history (
     id integer primary key autoincrement,
     at text not null,
@@ -63,12 +84,16 @@ defmodule Openwall.Store do
   """
 
   def lists, do: @lists
+  @doc "The lists that are on the wall itself: all but the bin."
+  def rows, do: @rows
+  def label(list), do: @labels[list]
+  def max_response, do: @max_response
 
   def start_link(path), do: GenServer.start_link(__MODULE__, path, name: __MODULE__)
   def subscribe, do: Phoenix.PubSub.subscribe(Openwall.PubSub, "wall")
 
   @doc "The cards of these lists, in order, each with its todos and what is known of its images."
-  def cards(lists \\ ~w(todo in_process done)), do: call({:cards, lists})
+  def cards(lists \\ @rows), do: call({:cards, lists})
   def card(id), do: call({:card, id})
   def image(id), do: call({:image, id})
 
@@ -100,6 +125,9 @@ defmodule Openwall.Store do
   def add_image(card, name, data, by), do: change({:add_image, card, clean(name, 120), data, by})
   def delete_image(card, id, by), do: change({:delete_image, card, id, by})
 
+  def add_response(card, text, by), do: change({:add_response, card, String.trim(text), by})
+  def delete_response(card, id, by), do: change({:delete_response, card, id, by})
+
   defp call(what), do: GenServer.call(__MODULE__, what, 30_000)
 
   defp change(what) do
@@ -130,7 +158,34 @@ defmodule Openwall.Store do
         do: :ok = Sqlite3.execute(db, "pragma #{pragma}")
 
     :ok = Sqlite3.execute(db, @schema)
+    free_the_lists(db)
     {:ok, db}
+  end
+
+  # The first walls had the four lists of then written into the table, and SQLite
+  # can only change that by making the table again. All of it happens or nothing.
+  defp free_the_lists(db) do
+    if count(db, "select count(*) from sqlite_master where name = 'cards' and sql like '%check%'") ==
+         1 do
+      # Or dropping the old table takes the todos and pictures along.
+      :ok = Sqlite3.execute(db, "pragma foreign_keys = off")
+
+      :ok =
+        Sqlite3.execute(db, """
+        begin immediate;
+        create table new_cards (#{@cards});
+        insert into new_cards select id, list, came_from, position, title, text, created_by, created_at, updated_at from cards;
+        -- The number of a deleted card is never given out again: the history still names it.
+        delete from sqlite_sequence where name = 'new_cards';
+        insert into sqlite_sequence (name, seq) select 'new_cards', seq from sqlite_sequence where name = 'cards';
+        drop table cards;
+        alter table new_cards rename to cards;
+        """)
+
+      [] = q(db, "pragma foreign_key_check")
+      :ok = Sqlite3.execute(db, "commit")
+      :ok = Sqlite3.execute(db, "pragma foreign_keys = on")
+    end
   end
 
   @impl true
@@ -218,6 +273,15 @@ defmodule Openwall.Store do
         %{id: id, name: name, type: type, size: size}
       end)
 
+    responses =
+      db
+      |> q(
+        "select card_id, id, text, created_by, created_at from responses where card_id in (#{ids}) order by id"
+      )
+      |> Enum.group_by(&hd/1, fn [_, id, text, by, at] ->
+        %{id: id, text: text, created_by: by, created_at: at}
+      end)
+
     for [id, list, title, text, by, created, updated] <- cards do
       %{
         id: id,
@@ -228,7 +292,8 @@ defmodule Openwall.Store do
         created_at: created,
         updated_at: updated,
         todos: Map.get(todos, id, []),
-        images: Map.get(images, id, [])
+        images: Map.get(images, id, []),
+        responses: Map.get(responses, id, [])
       }
     end
   end
@@ -381,6 +446,44 @@ defmodule Openwall.Store do
             q(db, "delete from images where id = ? and card_id = ? returning name", [image, id]),
           do: note(db, by, id, "deleted a picture from", name, card.title)
     end)
+  end
+
+  defp run({:add_response, _, "", _}, _), do: {:error, "A response needs a text."}
+
+  defp run({:add_response, id, text, by}, db) do
+    cond do
+      # Refused, not cut off: whoever sent it would not know.
+      String.length(text) > @max_response ->
+        {:error, "A response can be #{@max_response} characters at most."}
+
+      count(db, "select count(*) from responses where card_id = ?", [id]) >= @max_responses ->
+        {:error, "A card holds #{@max_responses} responses at most."}
+
+      true ->
+        with_card(db, id, fn card ->
+          q(
+            db,
+            "insert into responses (card_id, text, created_by, created_at) values (?, ?, ?, ?)",
+            [id, text, by, now()]
+          )
+
+          note(db, by, id, "responded to", short(text), card.title)
+        end)
+    end
+  end
+
+  defp run({:delete_response, id, response, by}, db) do
+    with_card(db, id, fn card ->
+      sql = "delete from responses where id = ? and card_id = ? returning text"
+
+      for [text] <- q(db, sql, [response, id]),
+          do: note(db, by, id, "deleted a response on", short(text), card.title)
+    end)
+  end
+
+  defp short(text) do
+    line = clean(text, 101)
+    if String.length(line) > 100, do: limit(line, 99) <> "…", else: line
   end
 
   # One line of history, in the same transaction as the change itself.

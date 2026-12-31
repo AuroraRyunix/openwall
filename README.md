@@ -1,13 +1,14 @@
 # Openwall
 
 A small shared wall for two or three people: **To do**, **In process**, **Done**,
-and a bin. Elixir, Phoenix LiveView and one SQLite file.
+**Declined** and a bin. Elixir, Phoenix LiveView and one SQLite file.
 
 - Cards with notes, a todo list and screenshots: paste them, drop them or choose
   a file (PNG, JPEG, GIF or WebP, 8 MB at most).
 - Drag a card to another list, up or down, or onto the bin. On a phone the open
   card has "Move to" buttons.
 - Everybody sees a change at once.
+- The API can write a response under a card; a person can delete one.
 - History says who did what, a person or the API.
 - The bin keeps a card until somebody empties it.
 
@@ -24,16 +25,17 @@ out everywhere.
 
 ## API
 
-Reads everything and moves cards; it cannot edit or delete them. Send the key as `Authorization: Bearer <key>` (or `X-API-Key`).
+Reads everything, moves cards and responds to them; it cannot edit or delete. Send the key as `Authorization: Bearer <key>` (or `X-API-Key`).
 
 | Address | Gives |
 |---|---|
-| `GET /api/cards` | To do, In process and Done |
+| `GET /api/cards` | the whole wall: To do, In process, Done and Declined |
 | `GET /api/cards?list=open` | To do and In process |
-| `GET /api/cards?list=todo` | one list: `todo`, `in_process`, `done` or `bin` |
+| `GET /api/cards?list=todo` | one list: `todo`, `in_process`, `done`, `declined` or `bin` |
 | `GET /api/cards/12` | one card |
 | `GET /api/images/<id>` | a screenshot itself |
 | `POST /api/cards/12/move` | moves a card and gives it back |
+| `POST /api/cards/12/responses` | writes a response under a card and gives the card back |
 
     curl -H "Authorization: Bearer $KEY" "https://wall.example.org/api/cards?list=open"
 
@@ -44,17 +46,24 @@ Reads everything and moves cards; it cannot edit or delete them. Send the key as
   "created_at": "2026-12-31T21:00:00Z", "updated_at": "2026-12-31T21:04:10Z",
   "todos": [{"id": 3, "text": "Test it", "done": false}],
   "images": [{"id": "q1w2", "name": "image.png", "type": "image/png", "size": 48213,
-              "url": "https://wall.example.org/api/images/q1w2"}]
+              "url": "https://wall.example.org/api/images/q1w2"}],
+  "responses": [{"id": 5, "text": "Fixed in 1.4", "created_by": "API",
+                 "created_at": "2026-12-31T21:04:10Z"}]
 }]}
 ```
 
 The `url` of an image needs the same key.
 
 To move a card, name the list or give its number: `todo` (1), `in_process` (2),
-`done` (3) or `bin` (4). It goes to the top, or to `index` (0 is the top).
+`done` (3), `bin` (4) or `declined` (5). It goes to the top, or to `index` (0 is the top).
 
     curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
       -d '{"list": "done"}' https://wall.example.org/api/cards/12/move
+
+A response is plain text, line breaks included, 10,000 characters at most.
+
+    curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+      -d '{"text": "Fixed in 1.4"}' https://wall.example.org/api/cards/12/responses
 
 ## In production
 

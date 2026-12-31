@@ -60,27 +60,22 @@ defmodule OpenwallWeb.ApiController do
   import Plug.Conn
   alias Openwall.Store
 
-  @lists %{
-    "open" => ~w(todo in_process),
-    "todo" => ~w(todo),
-    "in_process" => ~w(in_process),
-    "done" => ~w(done),
-    "bin" => ~w(bin)
-  }
+  @lists Map.new(Store.lists(), &{&1, [&1]}) |> Map.put("open", ~w(todo in_process))
 
   # In the history. Usernames are lower case, so nobody can be called this.
   @who "API"
 
-  @levels Map.new(Enum.with_index(~w(todo in_process done bin), 1), fn {list, n} ->
+  # The bin was 4 before there was a Declined, and stays it for whoever uses that.
+  @levels Map.new(Enum.with_index(~w(todo in_process done bin declined), 1), fn {list, n} ->
             {to_string(n), list}
           end)
-          |> Map.merge(Map.new(~w(todo in_process done bin), &{&1, &1}))
+          |> Map.merge(Map.new(Store.lists(), &{&1, &1}))
 
   def health(conn, _), do: text(conn, if(Store.ok?(), do: "ok"))
 
   def index(conn, params) do
-    case if(params["list"], do: @lists[params["list"]], else: ~w(todo in_process done)) do
-      nil -> problem(conn, 400, "list is one of: open, todo, in_process, done, bin")
+    case if(params["list"], do: @lists[params["list"]], else: Store.rows()) do
+      nil -> problem(conn, 400, "list is one of: open, todo, in_process, done, declined, bin")
       lists -> json(conn, %{cards: lists |> Store.cards() |> sort(lists) |> Enum.map(&card/1)})
     end
   end
@@ -96,7 +91,11 @@ defmodule OpenwallWeb.ApiController do
 
     cond do
       list == nil ->
-        problem(conn, 400, "list is one of: todo (1), in_process (2), done (3), bin (4)")
+        problem(
+          conn,
+          400,
+          "list is one of: todo (1), in_process (2), done (3), bin (4), declined (5)"
+        )
 
       index == nil ->
         problem(conn, 400, "index is a whole number, 0 is the top")
@@ -105,6 +104,25 @@ defmodule OpenwallWeb.ApiController do
         case Store.move(card.id, list, index, @who) do
           :ok -> show(conn, %{"id" => id})
           {:error, _} -> problem(conn, 404, "no such card")
+        end
+
+      true ->
+        problem(conn, 404, "no such card")
+    end
+  end
+
+  @doc "Writes a response under a card, and gives the card back."
+  def respond(conn, %{"id" => id} = params) do
+    text = params["text"]
+
+    cond do
+      not is_binary(text) ->
+        problem(conn, 400, "text is what the response says")
+
+      card = find(id) ->
+        case Store.add_response(card.id, text, @who) do
+          :ok -> conn |> put_status(201) |> show(%{"id" => id})
+          {:error, why} -> problem(conn, 400, why)
         end
 
       true ->

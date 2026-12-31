@@ -363,7 +363,7 @@ defmodule OpenwallTest do
             [
               %{},
               %{list: "nope"},
-              %{list: 5},
+              %{list: 6},
               %{list: 0},
               %{list: ["done"]},
               %{list: %{a: 1}},
@@ -374,6 +374,70 @@ defmodule OpenwallTest do
 
       for id <- ["999999", "x", "-1"], do: assert(json_response(move(id, %{list: "done"}), 404))
       assert titles("todo") == ~w(a)
+    end
+
+    defp respond(id, body) do
+      build_conn()
+      |> put_req_header("x-api-key", "the key")
+      |> put_req_header("content-type", "application/json")
+      |> post("/api/cards/#{id}/responses", Jason.encode!(body))
+    end
+
+    test "responds to a card, and a person can delete that again" do
+      a = card("a")
+      {:ok, wall, _} = live(signed_in(), "/")
+      {:ok, open, _} = live(signed_in(), "/card/#{a}")
+
+      assert %{"responses" => [%{"id" => id, "text" => "One\n<b>two</b>", "created_by" => "API"}]} =
+               json_response(respond(a, %{text: " One\n<b>two</b> \n"}), 201)
+
+      # Both open pages follow, and it is text, not a page.
+      assert has_element?(wall, "#card-#{a}", "1 response")
+      assert render(open) =~ "One\n&lt;b&gt;two&lt;/b&gt;"
+      assert [{"API", "responded to", "One <b>two</b>", "a"} | _] = lines(a)
+      assert [%{"responses" => [_]}] = json_response(api("/api/cards"), 200)["cards"]
+
+      # Not through another card.
+      Store.delete_response(card("b"), id, "alice")
+      assert [_] = Store.card(a).responses
+      open |> element("#response-#{id} button") |> render_click()
+      assert Store.card(a).responses == []
+      assert [{"alice", "deleted a response on", _, "a"} | _] = lines(a)
+    end
+
+    test "a response that makes no sense is refused" do
+      a = card("a")
+
+      for body <- [
+            %{},
+            %{text: " "},
+            %{text: 1},
+            %{text: ["x"]},
+            %{text: String.duplicate("a", 10_001)}
+          ],
+          do: assert(json_response(respond(a, body), 400)["error"])
+
+      assert json_response(respond(999_999, %{text: "x"}), 404)
+      assert json_response(post(build_conn(), "/api/cards/#{a}/responses", %{"text" => "x"}), 401)
+      assert json_response(post(signed_in(), "/api/cards/#{a}/responses", %{"text" => "x"}), 401)
+      assert Store.card(a).responses == []
+      # The longest there can be, also when every letter takes four bytes.
+      assert json_response(respond(a, %{text: String.duplicate("😀", 10_000)}), 201)
+    end
+
+    test "declined is a row of its own, and the bin is still 4" do
+      a = card("a")
+      {:ok, view, _} = live(signed_in(), "/")
+      assert %{"list" => "declined"} = json_response(move(a, %{list: 5}), 200)
+      assert has_element?(view, "section[data-list=declined] #card-#{a}")
+      assert [%{"id" => ^a}] = json_response(api("/api/cards?list=declined"), 200)["cards"]
+      assert [%{"id" => ^a}] = json_response(api("/api/cards"), 200)["cards"]
+      assert json_response(api("/api/cards?list=open"), 200)["cards"] == []
+      assert %{"list" => "bin"} = json_response(move(a, %{list: 4}), 200)
+      assert :ok = Store.restore(a, "alice")
+      assert titles("declined") == ["a"]
+      view |> form("#add-declined", %{title: "New"}) |> render_submit()
+      assert titles("declined") == ["a", "New"]
     end
 
     test "gives the lists, their todos and their pictures" do
@@ -419,6 +483,70 @@ defmodule OpenwallTest do
     assert build_conn() |> get("/login") |> html_response(200) =~ ~s(id="splash")
     assert signed_in() |> get("/") |> html_response(200) =~ ~s(id="splash")
     refute "alice" |> log_in("wrong") |> html_response(401) =~ ~s(id="splash")
+  end
+
+  test "a wall from before Declined keeps everything" do
+    path = Path.join(System.tmp_dir!(), "openwall-#{System.unique_integer([:positive])}.db")
+    on_exit(fn -> for end_ <- ["", "-wal", "-shm"], do: File.rm(path <> end_) end)
+    alias Exqlite.Sqlite3
+    {:ok, old} = Sqlite3.open(path)
+
+    :ok =
+      Sqlite3.execute(
+        old,
+        """
+        create table cards (id integer primary key autoincrement,
+          list text not null check (list in ('todo','in_process','done','bin')), came_from text,
+          position integer not null, title text not null, text text not null default '',
+          created_by text not null, created_at text not null, updated_at text not null);
+        create table todos (id integer primary key autoincrement,
+          card_id integer not null references cards(id) on delete cascade, text text not null, done integer not null default 0);
+        create table images (id text primary key, card_id integer not null references cards(id) on delete cascade,
+          name text not null, type text not null, size integer not null, created_by text not null, created_at text not null, data blob not null);
+        insert into cards values (3, 'bin', 'done', 0, 'Kept', 'notes', 'bob', 't1', 't1', 't2'), (9, 'todo', null, 0, 'Gone', '', 'bob', 't1', 't1');
+        insert into todos (card_id, text) values (3, 'step');
+        insert into images values ('i', 3, 'a.png', 'image/png', 1, 'bob', 't1', x'00');
+        delete from cards where id = 9;
+        """
+        |> String.replace("'t1', 't1', 't2'", "'t1', 't2'")
+      )
+
+    :ok = Sqlite3.close(old)
+
+    # Twice: the second start finds nothing left to do.
+    for _ <- 1..2 do
+      {:ok, db} = Store.init(path)
+      ask = fn what -> Store.handle_call(what, self(), db) |> elem(1) end
+
+      assert %{
+               list: "bin",
+               title: "Kept",
+               text: "notes",
+               updated_at: "t2",
+               todos: [_],
+               images: [_]
+             } =
+               ask.({:card, 3})
+
+      :ok = Sqlite3.close(db)
+    end
+
+    {:ok, db} = Store.init(path)
+    change = fn what -> Store.handle_call({:change, what}, self(), db) |> elem(1) end
+    # It still knows the way out of the bin, and number 9 is not used again.
+    assert :ok = change.({:restore, 3, "bob"})
+    assert {:reply, %{list: "done"}, _} = Store.handle_call({:card, 3}, self(), db)
+    assert {:ok, 10} = change.({:add_card, "declined", "New", "bob"})
+    # Deleting a card still takes what is on it along.
+    :ok = change.({:move, 3, "bin", 0, "bob"})
+    :ok = change.({:delete, 3, "bob"})
+
+    {:ok, left} =
+      Sqlite3.prepare(db, "select (select count(*) from todos) + (select count(*) from images)")
+
+    assert {:ok, [[0]]} = Sqlite3.fetch_all(db, left)
+    Sqlite3.release(db, left)
+    Sqlite3.close(db)
   end
 
   test "the health check answers" do

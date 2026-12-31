@@ -2,7 +2,9 @@ defmodule OpenwallWeb.WallLive do
   use Phoenix.LiveView
   alias Openwall.Store
 
-  @columns [{"todo", "To do"}, {"in_process", "In process"}, {"done", "Done"}]
+  @lists Store.lists()
+  @rows Store.rows()
+  @columns Enum.map(@rows, &{&1, Store.label(&1)})
 
   # How many lines of history at first, and how many more each time.
   @lines 100
@@ -64,7 +66,7 @@ defmodule OpenwallWeb.WallLive do
 
   @impl true
   def handle_event("add", %{"list" => list, "title" => title}, socket)
-      when list in ~w(todo in_process done) do
+      when list in @rows do
     case Store.add_card(list, title, socket.assigns.user) do
       {:ok, id} -> {:noreply, push_patch(socket, to: "/card/#{id}")}
       {:error, text} -> {:noreply, assign(socket, problem: text)}
@@ -72,11 +74,11 @@ defmodule OpenwallWeb.WallLive do
   end
 
   def handle_event("move", %{"id" => id, "list" => list, "index" => index}, socket)
-      when is_integer(id) and is_integer(index) and list in ~w(todo in_process done bin),
+      when is_integer(id) and is_integer(index) and list in @lists,
       do: did(socket, Store.move(id, list, index, socket.assigns.user))
 
   def handle_event("send", %{"list" => list}, %{assigns: %{card: %{id: id}}} = socket)
-      when list in ~w(todo in_process done bin) do
+      when list in @lists do
     socket = put(socket, Store.move(id, list, 0, socket.assigns.user))
     {:noreply, if(list == "bin", do: push_patch(socket, to: "/"), else: socket)}
   end
@@ -102,6 +104,9 @@ defmodule OpenwallWeb.WallLive do
 
   def handle_event("drop-picture", %{"id" => picture}, %{assigns: %{card: %{id: id}}} = socket),
     do: did(socket, Store.delete_image(id, picture, socket.assigns.user))
+
+  def handle_event("drop-response", %{"id" => response}, %{assigns: %{card: %{id: id}}} = socket),
+    do: did(socket, Store.delete_response(id, number(response), socket.assigns.user))
 
   def handle_event("pictures", _params, socket) do
     uploads = socket.assigns.uploads.pictures
@@ -159,7 +164,7 @@ defmodule OpenwallWeb.WallLive do
   defp put(socket, _), do: assign(socket, problem: nil)
 
   defp load(socket) do
-    cards = Store.cards(~w(todo in_process done bin))
+    cards = Store.cards(@lists)
     assign(socket, cards: Enum.group_by(cards, & &1.list))
   end
 
@@ -242,6 +247,11 @@ defmodule OpenwallWeb.WallLive do
                 {Enum.count(card.todos, & &1.done)}/{length(card.todos)} done
               </span>
               <span :if={length(card.images) > 1}>{length(card.images)} pictures</span>
+              <span :if={card.responses != []}>
+                {length(card.responses)} {if length(card.responses) == 1,
+                  do: "response",
+                  else: "responses"}
+              </span>
               <span>{card.created_by}</span>
             </span>
           </.link>
@@ -347,6 +357,32 @@ defmodule OpenwallWeb.WallLive do
           <label for={"text-#{@card.id}"}>Notes</label>
           <textarea id={"text-#{@card.id}"} name="text" rows="4" maxlength="20000" phx-debounce="500">{Phoenix.HTML.Form.normalize_value("textarea", @card.text)}</textarea>
         </form>
+
+        <h3 :if={@card.responses != []}>Responses</h3>
+        <ol :if={@card.responses != []} class="responses">
+          <li :for={response <- @card.responses} id={"response-#{response.id}"}>
+            <div class="line">
+              <span>
+                <strong>{response.created_by}</strong>
+                <time
+                  id={"responded-#{response.id}"}
+                  class="quiet"
+                  datetime={response.created_at}
+                  phx-hook="When"
+                >{response.created_at}</time>
+              </span>
+              <button
+                class="plain"
+                phx-click="drop-response"
+                phx-value-id={response.id}
+                data-confirm="Delete this response? This cannot be undone."
+              >
+                Delete
+              </button>
+            </div>
+            <p phx-no-format>{response.text}</p>
+          </li>
+        </ol>
 
         <h3>Todos</h3>
         <ul class="todos">

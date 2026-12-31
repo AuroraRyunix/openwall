@@ -35,7 +35,7 @@ defmodule OpenwallWeb.Endpoint do
   plug Plug.Parsers,
     parsers: [:urlencoded, :json],
     json_decoder: Jason,
-    length: 20_000,
+    length: 64_000,
     pass: ["*/*"]
 
   plug Plug.Head

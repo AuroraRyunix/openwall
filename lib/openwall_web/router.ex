@@ -43,12 +43,13 @@ defmodule OpenwallWeb.Router do
     get "/images/:id", ApiController, :image
   end
 
-  # Reading, and moving a card. Nothing here edits or deletes one.
+  # Reading, moving a card and responding to one. Nothing here edits or deletes.
   scope "/api", OpenwallWeb do
     pipe_through :api
     get "/cards", ApiController, :index
     get "/cards/:id", ApiController, :show
     post "/cards/:id/move", ApiController, :move
+    post "/cards/:id/responses", ApiController, :respond
     get "/images/:id", ApiController, :image
   end
 end
