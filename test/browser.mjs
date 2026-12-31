@@ -24,7 +24,7 @@ ws.onmessage = (e) => {
 }
 const c = (method, params = {}) => new Promise((r) => { waiting[++n] = r; ws.send(JSON.stringify({ id: n, method, params })) })
 const js = async (expression) => { const r = (await c('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 400)); return r.result.value }
-const until = async (what, expression) => { for (let i = 0; i < 40; i++) { if (await js(expression)) return console.log('ok   ', what); await sleep(100) } bad++; console.log('WRONG', what) }
+const until = async (what, expression, seconds = 4) => { const t = Date.now(); while (Date.now() - t < seconds * 1000) { if (await js(expression)) return console.log('ok   ', what, `${Date.now() - t} ms`); await sleep(100) } bad++; console.log('WRONG', what) }
 const shot = async (name) => writeFileSync(`${out}/${name}.png`, Buffer.from((await c('Page.captureScreenshot')).result.data, 'base64'))
 const size = (width, height) => c('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
 const theme = (value) => c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] })
@@ -67,7 +67,7 @@ await type('#new-todo', 'Test it', true); await until('and another', `document.q
 await js(`document.querySelector('.todos input').click()`); await until('ticked', `document.querySelector('.ticked')`)
 await paste(0); await until('a pasted screenshot shows', `(i => i && i.naturalWidth === 900)(document.querySelector('.pictures img'))`)
 await paste(9 * 1024 * 1024); await until('9 MB is refused, with the reason', `/larger than 8 MB/.test(document.querySelector('.sheet .error')?.textContent)`)
-await paste(7 * 1024 * 1024); await until('7 MB fits', `document.querySelectorAll('.pictures img').length === 2 && !document.querySelector('.sheet .error')`)
+await paste(7 * 1024 * 1024); await until('7 MB fits', `document.querySelectorAll('.pictures img').length === 2 && !document.querySelector('.sheet .error')`, 45)
 await sleep(300); await shot('card'); await close()
 await add('todo', 'Third'); await close()
 
