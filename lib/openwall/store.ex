@@ -12,7 +12,7 @@ defmodule Openwall.Store do
   @max_todos 100
   @max_images 20
   @max_history 10_000
-  @labels %{"todo" => "To do", "in_process" => "In process", "done" => "Done", "bin" => "Bin"}
+  @labels %{"todo" => "To do", "in_process" => "In progress", "done" => "Done", "bin" => "Bin"}
   # All screenshots together; the server's disk is shared with everything else.
   @max_total 1024 * 1024 * 1024
 

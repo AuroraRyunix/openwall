@@ -202,15 +202,15 @@ defmodule OpenwallTest do
       |> post("/api/cards/#{id}/move", %{"list" => "4"})
 
       assert lines(id) == [
-               {"API", "moved", "from In process to Bin", "Menu"},
-               {"bob", "moved", "from To do to In process", "Menu"},
+               {"API", "moved", "from In progress to Bin", "Menu"},
+               {"bob", "moved", "from To do to In progress", "Menu"},
                {"bob", "ticked a todo on", "Test it", "Menu"},
                {"bob", "added a todo to", "Test it", "Menu"},
                {"alice", "made", "", "Menu"}
              ]
 
       {:ok, page, html} = live(signed_in(), "/history")
-      assert html =~ "from In process to Bin"
+      assert html =~ "from In progress to Bin"
       assert has_element?(page, ".lines a[href='/card/#{id}']")
       Store.empty_bin("alice")
       # The open page follows, and no longer links to the card.

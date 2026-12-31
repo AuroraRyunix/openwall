@@ -2,7 +2,7 @@ defmodule OpenwallWeb.WallLive do
   use Phoenix.LiveView
   alias Openwall.Store
 
-  @columns [{"todo", "To do"}, {"in_process", "In process"}, {"done", "Done"}]
+  @columns [{"todo", "To do"}, {"in_process", "In progress"}, {"done", "Done"}]
 
   # How many lines of history at first, and how many more each time.
   @lines 100

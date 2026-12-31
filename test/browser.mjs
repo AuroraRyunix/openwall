@@ -78,7 +78,7 @@ await until('words typed just before closing were kept', `document.querySelector
 
 dragTo.picture = 'dragging'
 await dragTo('[data-list=todo] .card:nth-child(1)', '[data-list=in_process] .cards')
-await until('dragged to In process', `${column('in_process')} === 'First' && ${column('todo')} === 'Second,Third'`)
+await until('dragged to In progress', `${column('in_process')} === 'First' && ${column('todo')} === 'Second,Third'`)
 await dragTo('[data-list=todo] .card:nth-child(2)', '[data-list=todo] .card:nth-child(1)', 0.1)
 await until('dragged above another', `${column('todo')} === 'Third,Second'`)
 await dragTo('[data-list=in_process] .card', '[data-list=done] .cards'); await until('dragged to Done', `${column('done')} === 'First'`)

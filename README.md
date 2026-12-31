@@ -1,6 +1,6 @@
 # Openwall
 
-A small shared wall for two or three people: **To do**, **In process**, **Done**,
+A small shared wall for two or three people: **To do**, **In progress**, **Done**,
 and a bin. Elixir, Phoenix LiveView and one SQLite file.
 
 - Cards with notes, a todo list and screenshots: paste them, drop them or choose
@@ -28,8 +28,8 @@ Reads everything and moves cards; it cannot edit or delete them. Send the key as
 
 | Address | Gives |
 |---|---|
-| `GET /api/cards` | To do, In process and Done |
-| `GET /api/cards?list=open` | To do and In process |
+| `GET /api/cards` | To do, In progress and Done |
+| `GET /api/cards?list=open` | To do and In progress |
 | `GET /api/cards?list=todo` | one list: `todo`, `in_process`, `done` or `bin` |
 | `GET /api/cards/12` | one card |
 | `GET /api/images/<id>` | a screenshot itself |
